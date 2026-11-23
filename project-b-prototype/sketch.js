@@ -1,16 +1,18 @@
-// --------------------
-// 图片与场景
-// --------------------
-
 let art = {};
 let loadErrors = [];
 
-let scene = "opening";
+let scene = "ready";
 let startedAt = 0;
 let touchTime = 0;
 let turnTime = 0;
 
-// 墨团 → 拳头 → 张开手
+let sharedMs = 0;
+let farewellAt = 0;
+let inkPosition;
+
+const TOGETHER_TIME = 30000;
+const FOLLOW_DELAY = 350;
+
 let frames = [
   "ink-1",
   "ink-2",
@@ -23,15 +25,12 @@ let frames = [
   "handB-open4"
 ];
 
-// 每张开场图片停留的毫秒数
 let frameTime = [
   600, 450, 450, 650,
   450, 300, 300, 350, 600
 ];
 
-// --------------------
-// 手部识别
-// --------------------
+//hand tracking
 
 let model;
 let camera;
@@ -45,9 +44,7 @@ let showPreview = false;
 let latestHand;
 let lastSeen = 0;
 
-// 保存一段动作，让另一只手延迟跟随
 let poses = [];
-
 let pendingPose = "";
 let pendingSince = 0;
 let currentPose = "1";
@@ -55,26 +52,17 @@ let currentPose = "1";
 let player;
 let companion;
 
-// --------------------
-// 加载图片
-// --------------------
 
 function preload() {
   let names = [...frames, "handA-reachOut"];
 
-  // 注意：'30、'60、'90 包含文件名中的单引号
-  let posesToLoad = [
-    "1",
-    "stretch",
-    "bend",
-    "fist",
-    "'30",
-    "'60",
-    "'90"
-  ];
-
   for (let side of ["A", "B"]) {
-    for (let pose of posesToLoad) {
+    for (
+      let pose of [
+        "1", "stretch", "bend", "fist",
+        "'30", "'60", "'90"
+      ]
+    ) {
       names.push("hand" + side + "-" + pose);
     }
   }
@@ -94,33 +82,41 @@ function preload() {
   }
 }
 
-// --------------------
-// 初始化
-// --------------------
-
 function setup() {
   let canvas = createCanvas(windowWidth, windowHeight);
   canvas.parent("canvas-root");
 
   pixelDensity(1);
-
   textFont("Georgia");
   textAlign(CENTER, CENTER);
+
+  resetExperience();
+}
+
+function resetExperience() {
+  scene = "ready";
+  sharedMs = 0;
+  touchTime = 0;
+
+  poses = [];
+  latestHand = undefined;
+
+  currentPose = "1";
+  pendingPose = "";
+  pendingSince = 0;
 
   player = new SpriteHand();
   companion = new SpriteHand();
 
-  startedAt = millis();
+  inkPosition = undefined;
 }
 
-// --------------------
-// 主画面
-// --------------------
+//main drawing
 
 function draw() {
   background("#eee7d8");
 
-  if (loadErrors.length > 0) {
+  if (loadErrors.length) {
     caption(
       "Missing images\n" + loadErrors.join("\n"),
       height / 2
@@ -128,9 +124,24 @@ function draw() {
     return;
   }
 
-  drawPaper();
+  let paper = art.paper;
 
-  if (scene === "opening") {
+  let s = max(
+    width / paper.width,
+    height / paper.height
+  );
+
+  image(
+    paper,
+    (width - paper.width * s) / 2,
+    (height - paper.height * s) / 2,
+    paper.width * s,
+    paper.height * s
+  );
+
+  if (scene === "ready") {
+    drawReady();
+  } else if (scene === "opening") {
     drawOpening();
   } else if (scene === "reach") {
     drawReach();
@@ -138,32 +149,18 @@ function draw() {
     drawTurn();
   } else if (scene === "play") {
     drawPlay();
+  } else if (
+    scene === "farewell" ||
+    scene === "ending"
+  ) {
+    drawFarewell();
   }
 
-  if (showPreview) {
+  if (showPreview && scene !== "ready") {
     drawPreview();
   }
 }
 
-function drawPaper() {
-  let picture = art.paper;
-
-  let scale = max(
-    width / picture.width,
-    height / picture.height
-  );
-
-  image(
-    picture,
-    (width - picture.width * scale) / 2,
-    (height - picture.height * scale) / 2,
-    picture.width * scale,
-    picture.height * scale
-  );
-}
-
-// 显示你画的素材。
-// MULTIPLY 让图片的白色底融入纸张。
 function sprite(
   name,
   x,
@@ -174,9 +171,8 @@ function sprite(
 ) {
   let picture = art[name];
 
-  if (!picture) return;
+  if (!picture || !picture.width) return;
 
-  // 如果之后觉得手整体太大或太小，调整这里的 0.95。
   let h = min(height * 0.95, width * 1.05) * size;
 
   push();
@@ -199,23 +195,69 @@ function sprite(
   pop();
 }
 
-function caption(message, y = height * 0.9) {
+function caption(message, y = height * 0.88) {
   push();
 
   noStroke();
   fill(33, 76, 65);
 
   textSize(constrain(width * 0.016, 15, 22));
-  textLeading(27);
+  textLeading(29);
 
   text(message, width / 2, y);
 
   pop();
 }
 
-// --------------------
-// 第一阶段：开场动画
-// --------------------
+//begining scene
+
+function drawReady() {
+  push();
+
+  fill("#294f47");
+  noStroke();
+  textSize(constrain(width * 0.07, 42, 86));
+
+  text("What Stays", width / 2, height * 0.33);
+
+  pop();
+
+  caption(
+    "Use your RIGHT hand.\n" +
+    "Move, spread your fingers, or make a fist.",
+    height * 0.48
+  );
+
+  push();
+
+  rectMode(CENTER);
+
+  stroke(58, 105, 91, 160);
+  fill(68, 126, 111, 18);
+
+  rect(
+    width / 2,
+    height * 0.65,
+    180,
+    54,
+    3
+  );
+
+  noStroke();
+  fill("#294f47");
+  textSize(21);
+
+  text("Begin", width / 2, height * 0.65);
+
+  pop();
+
+  caption(
+    "Camera access is needed. Your camera image stays hidden.",
+    height * 0.82
+  );
+}
+
+//begining animation
 
 function drawOpening() {
   let elapsed = millis() - startedAt;
@@ -238,10 +280,6 @@ function drawOpening() {
   scene = "reach";
 }
 
-// --------------------
-// 第二阶段：伸手与接触
-// --------------------
-
 function handVisible() {
   return (
     tracking &&
@@ -251,28 +289,67 @@ function handVisible() {
   );
 }
 
-function drawReach() {
-  let targetX = width / 2;
-  let targetY = height * 0.45;
+function cameraHint() {
+  return cameraMessage || (
+    tracking
+      ? "Raise your RIGHT hand in front of the camera."
+      : "Click to enable the camera.\nThen raise your RIGHT hand."
+  );
+}
 
-  // 等待你的那只手
-  sprite("handB-open4", targetX, targetY);
+//tender glow
+
+function glow(x, y, r, amount = 1) {
+  push();
+
+  noStroke();
+
+  let gradient = drawingContext.createRadialGradient(
+    x, y, 0,
+    x, y, r
+  );
+
+  gradient.addColorStop(
+    0,
+    "rgba(68,195,156," + 0.38 * amount + ")"
+  );
+
+  gradient.addColorStop(
+    0.45,
+    "rgba(78,181,164," + 0.20 * amount + ")"
+  );
+
+  gradient.addColorStop(
+    1,
+    "rgba(78,181,164,0)"
+  );
+
+  drawingContext.fillStyle = gradient;
+
+  drawingContext.fillRect(
+    x - r,
+    y - r,
+    r * 2,
+    r * 2
+  );
+
+  pop();
+}
+
+//reaching + touching
+
+function drawReach() {
+  let tx = width / 2;
+  let ty = height * 0.45;
+
+  sprite("handB-open4", tx, ty);
 
   if (!handVisible()) {
-    // 短暂丢失识别时，保留接触进度
     if (millis() - lastSeen > 650) {
       touchTime = 0;
     }
 
-    caption(
-      cameraMessage ||
-      (
-        tracking
-          ? "Raise one hand in front of the camera."
-          : "Click to enable the camera and raise one hand."
-      )
-    );
-
+    caption(cameraHint());
     return;
   }
 
@@ -287,18 +364,15 @@ function drawReach() {
     player.size
   );
 
-  // 扩大接触范围，不再要求特定手势
-  let contactRadius = min(width, height) * 0.24;
-
   let near = dist(
     player.x,
     player.y,
-    targetX,
-    targetY
-  ) < contactRadius;
+    tx,
+    ty
+  ) < min(width, height) * 0.24;
 
   if (near) {
-    if (touchTime === 0) {
+    if (!touchTime) {
       touchTime = millis();
     }
 
@@ -308,66 +382,110 @@ function drawReach() {
       1
     );
 
-    // 接触进度圈
-    push();
-
-    noFill();
-    strokeWeight(3);
-
-    stroke(63, 151, 139, 45);
-    circle(targetX, targetY, 90);
-
-    stroke(63, 151, 139, 210);
-    arc(
-      targetX,
-      targetY,
-      90,
-      90,
-      -HALF_PI,
-      -HALF_PI + TWO_PI * progress
+    glow(
+      (player.x + tx) / 2,
+      (player.y + ty) / 2,
+      100,
+      progress
     );
 
-    pop();
-
-    caption("Stay here for a moment.");
+    caption("Keep your hand here.");
 
     if (progress >= 1) {
       companion.update(pose, true);
 
       turnTime = millis();
       touchTime = 0;
+
       scene = "turn";
     }
   } else {
     touchTime = 0;
 
     caption(
-      "Move your drawn hand toward the waiting hand."
+      "Move your drawn hand toward the waiting hand.\n" +
+      "Keep your RIGHT hand in view."
     );
   }
 }
 
-// --------------------
-// 第四阶段：两只手一起活动
-// --------------------
+//transition
+
+function drawTurn() {
+  let t = constrain(
+    (millis() - turnTime) / 900,
+    0,
+    1
+  );
+
+  sprite(
+    "handA-reachOut",
+    player.x,
+    player.y,
+    player.size,
+    0,
+    255 * (1 - t)
+  );
+
+  sprite(
+    "handB-open4",
+    width / 2,
+    height * 0.45,
+    1,
+    0,
+    255 * (1 - t)
+  );
+
+  sprite(
+    "handA-1",
+    player.x,
+    player.y,
+    player.size,
+    0,
+    255 * t
+  );
+
+  sprite(
+    "handB-1",
+    companion.x - 25,
+    companion.y - 15,
+    companion.size,
+    0,
+    255 * t
+  );
+
+  glow(player.x, player.y, 100, 0.7);
+
+  if (t >= 1) {
+    scene = "play";
+  }
+}
+
+//acompanying + intreaction
+
+function updatePlayer() {
+  if (handVisible()) {
+    player.update(poses[poses.length - 1]);
+  }
+}
 
 function drawPlay() {
   let visible = handVisible();
 
-  if (visible && poses.length > 0) {
-    let now = poses[poses.length - 1];
+  updatePlayer();
 
-    player.update(now);
-
-    // 刚进入互动时，先让另一只手出现在对应位置
+  if (visible) {
     if (!companion.ready) {
-      companion.update(now, true);
+      companion.update(
+        poses[poses.length - 1],
+        true
+      );
     }
 
     let delayed;
 
     for (let pose of poses) {
-      if (pose.time <= millis() - 350) {
+      if (pose.time <= millis() - FOLLOW_DELAY) {
         delayed = pose;
       }
     }
@@ -375,24 +493,63 @@ function drawPlay() {
     if (delayed) {
       companion.update(delayed);
     }
+
+    //when no hand
+    if (!document.hidden) {
+      sharedMs += min(deltaTime, 100);
+    }
   }
 
-  // 始终画出两只手，不再依赖 ready 才显示。
-  // 数据暂时异常时，使用默认位置和基础手势。
   drawStableHand(companion, "B", -25, -15);
   drawStableHand(player, "A", 0, 0);
 
+  //when retouch
+  if (
+    player.ready &&
+    companion.ready &&
+    dist(
+      player.x,
+      player.y,
+      companion.x - 25,
+      companion.y - 15
+    ) < min(width, height) * 0.16
+  ) {
+    glow(
+      (player.x + companion.x - 25) / 2,
+      (player.y + companion.y - 15) / 2,
+      85,
+      0.5
+    );
+  }
+
+  drawTrace();
+
   caption(
     visible
-      ? "Move, open, curl or turn your hand.\nV · tracking view     R · replay"
-      : (
-        cameraMessage ||
-        "Bring your hand back into view.\nV · tracking view"
-      )
+      ? "It follows you. Try moving, spreading your fingers, or making a fist.\n" +
+      "Use your RIGHT hand.     V · tracking view     R · restart"
+      : cameraHint()
   );
+
+  if (sharedMs >= TOGETHER_TIME) {
+    inkPosition = {
+      x: companion.x - 25,
+      y: companion.y - 15,
+      size: companion.size
+    };
+
+    farewellAt = millis();
+    scene = "farewell";
+  }
 }
 
-function drawStableHand(hand, side, offsetX, offsetY) {
+function drawStableHand(
+  hand,
+  side,
+  dx = 0,
+  dy = 0,
+  opacity = 255
+) {
   let x = hand.ready && Number.isFinite(hand.x)
     ? hand.x
     : width / 2;
@@ -409,42 +566,135 @@ function drawStableHand(hand, side, offsetX, offsetY) {
     ? hand.rotation
     : 0;
 
-  let imageName = "hand" + side + "-" + hand.pose;
+  let name = "hand" + side + "-" + hand.pose;
 
-  // 找不到对应姿势时，保留基础手的图片
-  if (!art[imageName] || !art[imageName].width) {
-    imageName = "hand" + side + "-1";
+  if (!art[name] || !art[name].width) {
+    name = "hand" + side + "-1";
   }
 
   sprite(
-    imageName,
-    x + offsetX,
-    y + offsetY,
+    name,
+    x + dx,
+    y + dy,
     size,
-    rotation
+    rotation,
+    opacity
   );
 }
 
-// --------------------
-// 素材手：位置、大小、旋转
-// --------------------
+//green glow
+function drawTrace() {
+  if (!player.ready) return;
+
+  push();
+
+  translate(player.x, player.y);
+  rotate(player.rotation);
+
+  let y = min(
+    height * 0.95,
+    width * 1.05
+  ) * player.size * 0.12;
+
+  glow(
+    0,
+    y,
+    42 * player.size,
+    0.6
+  );
+
+  noFill();
+  stroke(53, 143, 118, 115);
+  strokeWeight(1.5);
+
+  bezier(
+    -15, y + 4,
+    -5, y - 7,
+    8, y + 10,
+    18, y - 2
+  );
+
+  pop();
+}
+
+//farewell
+
+function drawFarewell() {
+  updatePlayer();
+
+  let t = constrain(
+    (millis() - farewellAt) / 5000,
+    0,
+    1
+  );
+
+  //fading out
+  let fade = t * t * (3 - 2 * t);
+
+  let ink = inkPosition || {
+    x: width / 2,
+    y: height * 0.45,
+    size: 1
+  };
+
+  drawStableHand(
+    companion,
+    "B",
+    -25,
+    -15,
+    255 * (1 - fade)
+  );
+
+  sprite(
+    "ink-4",
+    ink.x,
+    ink.y,
+    ink.size,
+    0,
+    255 * fade
+  );
+
+  drawStableHand(player, "A");
+  drawTrace();
+
+  if (t < 1) {
+    caption("Stay for a moment.");
+  } else {
+    scene = "ending";
+
+    caption(
+      "Their touch stays with you.\n" +
+      "R · begin again"
+    );
+  }
+}
+
+//hand position/size
 
 class SpriteHand {
   constructor() {
-    this.x = 0;
-    this.y = 0;
+    this.x = width / 2;
+    this.y = height * 0.45;
 
     this.size = 1;
     this.rotation = 0;
-
     this.pose = "1";
+
     this.ready = false;
   }
 
   update(target, instant = false) {
-    if (!target) return;
+    if (
+      !target ||
+      !Number.isFinite(target.nx) ||
+      !Number.isFinite(target.ny)
+    ) {
+      return;
+    }
 
-    let speed = instant || !this.ready ? 1 : 0.45;
+    let speed = instant || !this.ready
+      ? 1
+      : 0.45;
 
     this.x = lerp(
       this.x,
@@ -458,66 +708,53 @@ class SpriteHand {
       speed
     );
 
-    this.size = lerp(
-      this.size,
-      target.size,
-      speed
-    );
+    if (Number.isFinite(target.size)) {
+      this.size = lerp(
+        this.size,
+        target.size,
+        speed
+      );
+    }
 
-    this.rotation = lerp(
-      this.rotation,
-      target.rotation,
-      speed
-    );
+    if (Number.isFinite(target.rotation)) {
+      this.rotation = lerp(
+        this.rotation,
+        target.rotation,
+        speed
+      );
+    }
 
-    this.pose = target.pose;
+    this.pose = target.pose || "1";
     this.ready = true;
-  }
-
-  display(side, dx, dy) {
-    if (!this.ready) return;
-
-    sprite(
-      "hand" + side + "-" + this.pose,
-      this.x + dx,
-      this.y + dy,
-      this.size,
-      this.rotation
-    );
   }
 }
 
-// --------------------
-// 判断手势，选择对应素材
-// --------------------
-
+//gesture definition
 function classify(hand) {
   let p = hand.keypoints;
 
   let length = max(
     1,
-    dist(p[0].x, p[0].y, p[9].x, p[9].y)
+    dist(
+      p[0].x, p[0].y,
+      p[9].x, p[9].y
+    )
   );
 
   let extended = 0;
 
-  // 食指、中指、无名指、小指
   for (let base of [5, 9, 13, 17]) {
     let tip = p[base + 3];
     let joint = p[base + 1];
 
     let tipDistance = dist(
-      p[0].x,
-      p[0].y,
-      tip.x,
-      tip.y
+      p[0].x, p[0].y,
+      tip.x, tip.y
     );
 
     let jointDistance = dist(
-      p[0].x,
-      p[0].y,
-      joint.x,
-      joint.y
+      p[0].x, p[0].y,
+      joint.x, joint.y
     );
 
     if (tipDistance > jointDistance * 1.12) {
@@ -542,10 +779,8 @@ function classify(hand) {
       name = "'30";
     } else {
       let spread = dist(
-        p[8].x,
-        p[8].y,
-        p[20].x,
-        p[20].y
+        p[8].x, p[8].y,
+        p[20].x, p[20].y
       ) / length;
 
       if (spread > 1.05) {
@@ -561,14 +796,10 @@ function classify(hand) {
   };
 }
 
-// 根据三维关键点估计掌面的侧转程度。
-// 这里是近似分类，不是精确测量角度。
 function palmTurn(hand) {
   let p = hand.keypoints3D;
 
-  if (!p || p.length < 21) {
-    return 0;
-  }
+  if (!p || p.length < 21) return 0;
 
   let a = {
     x: p[5].x - p[0].x,
@@ -588,26 +819,19 @@ function palmTurn(hand) {
 
   let magnitude = Math.hypot(nx, ny, nz);
 
-  if (magnitude < 0.000001) {
-    return 0;
-  }
+  if (magnitude < 0.000001) return 0;
 
-  return (
-    Math.acos(
-      Math.min(1, Math.abs(nz) / magnitude)
-    ) * 180 / Math.PI
-  );
+  return Math.acos(
+    Math.min(1, Math.abs(nz) / magnitude)
+  ) * 180 / Math.PI;
 }
 
-// --------------------
-// 保存识别到的动作
-// --------------------
+//saving pose
 
 function savePose(hand) {
   let p = hand.keypoints;
   let result = classify(hand);
 
-  // 新手势稳定一小段时间再切图，减少闪烁
   if (pendingPose !== result.name) {
     pendingPose = result.name;
     pendingSince = millis();
@@ -623,7 +847,6 @@ function savePose(hand) {
   poses.push({
     time: millis(),
 
-    // 左右镜像，让移动方向符合照镜子的感觉
     nx: constrain(
       1 - cx / camera.width,
       0.05,
@@ -655,7 +878,6 @@ function savePose(hand) {
     extended: result.extended
   });
 
-  // 只保留最近的动作
   while (
     poses.length > 1 &&
     poses[0].time < millis() - 1800
@@ -664,9 +886,7 @@ function savePose(hand) {
   }
 }
 
-// --------------------
-// 开启摄像头与模型
-// --------------------
+//camera model
 
 async function enableCamera() {
   if (starting || tracking) return;
@@ -748,7 +968,6 @@ async function enableCamera() {
   }
 }
 
-// 每次检测完成后，才开始下一次检测
 async function detectNext() {
   if (!tracking) return;
 
@@ -783,9 +1002,7 @@ async function detectNext() {
   }
 }
 
-// --------------------
-// 右上角：只显示识别点
-// --------------------
+//hande tracking window
 
 function drawPreview() {
   if (!tracking || !camera) return;
@@ -804,7 +1021,6 @@ function drawPreview() {
 
   if (handVisible()) {
     fill(0, 220, 120);
-    noStroke();
 
     for (let point of latestHand.keypoints) {
       circle(
@@ -838,16 +1054,27 @@ function drawPreview() {
   pop();
 }
 
-// --------------------
-// 点击与键盘
-// --------------------
+//mouse interaction
 
 function mousePressed() {
-  if (
-    scene !== "opening" &&
-    !tracking &&
-    !starting
-  ) {
+  if (scene === "ready") {
+    let insideButton =
+      abs(mouseX - width / 2) <= 90 &&
+      abs(mouseY - height * 0.65) <= 27;
+
+    if (!insideButton) return;
+
+    startedAt = millis();
+    scene = "opening";
+
+    if (!tracking && !starting) {
+      enableCamera();
+    }
+
+    return;
+  }
+
+  if (!tracking && !starting) {
     enableCamera();
   }
 }
@@ -858,28 +1085,31 @@ function keyPressed() {
   }
 
   if (key === "r" || key === "R") {
-    scene = "opening";
-    startedAt = millis();
-
-    poses = [];
-    touchTime = 0;
-
-    player = new SpriteHand();
-    companion = new SpriteHand();
+    resetExperience();
   }
 }
 
 function windowResized() {
+  let oldWidth = width;
+  let oldHeight = height;
+
   resizeCanvas(windowWidth, windowHeight);
 
-  poses = [];
-  touchTime = 0;
+  for (let hand of [player, companion]) {
+    if (hand) {
+      hand.x *= width / oldWidth;
+      hand.y *= height / oldHeight;
+    }
+  }
 
-  player = new SpriteHand();
-  companion = new SpriteHand();
+  if (inkPosition) {
+    inkPosition.x *= width / oldWidth;
+    inkPosition.y *= height / oldHeight;
+  }
+
+  touchTime = 0;
 }
 
-// 离开页面时关闭摄像头
 window.addEventListener("pagehide", () => {
   tracking = false;
 
@@ -887,55 +1117,3 @@ window.addEventListener("pagehide", () => {
     stream.getTracks().forEach(track => track.stop());
   }
 });
-
-// 第三阶段：从伸手过渡到两只手互动
-function drawTurn() {
-  let amount = constrain(
-    (millis() - turnTime) / 900,
-    0,
-    1
-  );
-
-  // 伸手素材逐渐淡出
-  sprite(
-    "handA-reachOut",
-    player.x,
-    player.y,
-    player.size,
-    0,
-    255 * (1 - amount)
-  );
-
-  sprite(
-    "handB-open4",
-    width / 2,
-    height * 0.45,
-    1,
-    0,
-    255 * (1 - amount)
-  );
-
-  // 立起来的两只手逐渐出现
-  sprite(
-    "handA-1",
-    player.x,
-    player.y,
-    player.size,
-    0,
-    255 * amount
-  );
-
-  sprite(
-    "handB-1",
-    companion.x - 25,
-    companion.y - 15,
-    companion.size,
-    0,
-    255 * amount
-  );
-
-  // 过渡完成，进入跟随互动
-  if (amount >= 1) {
-    scene = "play";
-  }
-}
