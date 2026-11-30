@@ -1,8 +1,3 @@
-// ====================
-// 声音素材
-// 每组三个音对应左、中、右
-// ====================
-
 let sounds = [];
 let soundReady = [];
 let soundErrors = [];
@@ -21,27 +16,27 @@ let lastSoundChange = -1000;
 let soundRegion = -1;
 
 let soundFiles = [
-    // 张手
+    // stretching
     "cello-C2.wav",
     "cello-D3.wav",
     "cello-C4.wav",
 
-    // 半弯
+    // half-bended
     "cello-E2.wav",
     "cello-F3.wav",
     "cello-G4.wav",
 
-    // 握拳
+    // fist
     "cello-G2.wav",
     "cello-A3.wav",
     "cello-B4.wav",
 
-    // 比耶、竖拇指
+    // peace/thumb
     "cry.mp3",
     "laugh.mp3"
 ];
 
-// 可单独调整每个文件的音量
+// volume
 let soundVolumes = [
     0.8, 0.8, 0.8,
     0.8, 0.8, 0.8,
@@ -49,9 +44,7 @@ let soundVolumes = [
     0.8, 0.8
 ];
 
-// ====================
-// 在 preload() 中加载
-// ====================
+//load in preload
 
 function loadGestureSounds() {
     for (let i = 0; i < soundFiles.length; i++) {
@@ -72,9 +65,6 @@ function loadGestureSounds() {
     }
 }
 
-// ====================
-// 点击后解锁音频
-// ====================
 
 function startGestureAudio() {
     userStartAudio().then(function () {
@@ -85,9 +75,7 @@ function startGestureAudio() {
     });
 }
 
-// ====================
-// 淡出与停止
-// ====================
+//fading
 
 function fadeCurrentSound(seconds) {
     if (
@@ -117,12 +105,9 @@ function clearGestureAudio(seconds = 0.3) {
     lastSoundChange = -1000;
 }
 
-// ====================
-// 根据手势与分区播放
-// ====================
+//playing
 
 function updateGestureAudio() {
-    // 完成之前安排的淡出
     for (let i = 0; i < sounds.length; i++) {
         if (
             soundStopAt[i] > 0 &&
@@ -154,13 +139,10 @@ function updateGestureAudio() {
         return;
     }
 
-    // --------------------
-    // 判断左、中、右
-    // --------------------
+    //position
 
     let x = player.x / width;
 
-    // 分区边界留一点余量，避免反复切换
     if (
         soundRegion < 0 ||
         x < soundRegion / 3 - 0.035 ||
@@ -175,9 +157,7 @@ function updateGestureAudio() {
         }
     }
 
-    // --------------------
-    // 根据手势选择数组编号
-    // --------------------
+    //gesture==group
 
     let nextSound = soundRegion;
 
@@ -197,7 +177,6 @@ function updateGestureAudio() {
         humanSound = true;
     }
 
-    // 人声编号不随分区改变，因此跨区不重播
     let nextKey = "sound-" + nextSound;
 
     if (nextKey !== candidateSoundKey) {
@@ -219,7 +198,6 @@ function updateGestureAudio() {
     ) {
         fadeCurrentSound(0.3);
 
-        // 重新使用这个声音时，取消之前的待停止状态
         soundStopAt[nextSound] = 0;
 
         sounds[nextSound].stop();
@@ -253,9 +231,7 @@ function updateGestureAudio() {
     drawSoundGuide();
 }
 
-// ====================
-// 声音提示
-// ====================
+//notice
 
 function drawSoundGuide() {
     if (
@@ -313,9 +289,7 @@ function drawSoundGuide() {
     pop();
 }
 
-// ====================
-// 静音
-// ====================
+//mutesound
 
 function toggleGestureSound() {
     soundMuted = !soundMuted;
@@ -327,7 +301,6 @@ function toggleGestureSound() {
     }
 }
 
-// 页面进入后台时收住声音
 document.addEventListener(
     "visibilitychange",
     function () {
