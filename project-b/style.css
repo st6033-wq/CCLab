@@ -15,8 +15,6 @@ body {
   font-family: Georgia, "Times New Roman", serif;
 }
 
-/* 入口页 */
-
 .landing {
   min-height: 100vh;
   min-height: 100dvh;
@@ -81,8 +79,6 @@ h1 {
   line-height: 1.7;
   opacity: 0.7;
 }
-
-/* 互动页 */
 
 .experience {
   width: 100%;
