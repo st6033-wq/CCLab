@@ -3,21 +3,28 @@
 
 <head>
   <meta charset="utf-8">
+
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
-  <title>What Stays — Experience</title>
+  <title>What Stays</title>
 
   <link rel="stylesheet" href="style.css">
 
+  <!-- 先加载 p5.js -->
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.13/lib/p5.min.js"></script>
+
+  <!-- 再加载对应的声音库 -->
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.13/lib/addons/p5.sound.min.js"></script>
+
+  <!-- 手部追踪 -->
   <script src="https://cdn.jsdelivr.net/npm/ml5@1.3.1/dist/ml5.min.js"></script>
 </head>
 
 <body class="experience">
   <main id="canvas-root"></main>
 
-  <script src="sketch.js"></script>
   <script src="audio.js"></script>
+  <script src="sketch.js"></script>
 </body>
 
 </html>

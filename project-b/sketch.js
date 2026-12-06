@@ -1,1447 +1,432 @@
-let art = {};
-let loadErrors = [];
+let pictures = {}, sounds = {}, missing = [];
+let model, video, points, player, elder, child;
+let scene = 'welcome', age = 0, active = 0, hold = 0, step = 0;
+let playerName = 'Friends', address = 'Mama';
+let lastSeen = -99999, wrongHand = false, distanceHint = '';
+let pending = '1', pendingSince = 0, stablePose = '1';
+let muted = false, trackingVisible = false, wakeReady = false;
+let lastNote = -99999, lastVoice = -99999, musicKey = '';
+let voicePose = '', voiceSince = 0, voicePlayed = false;
+let clearWords, mistyWords;
+let revealTarget = .1, revealEdge = .1, wipeStarted = false, cursorX = .1, cursorY = .45;
+let celloVoices = [];
+let traceX = [], traceY = [];
+let RIGHT_LABEL = 'Right';
+let THEME = 'What we are given lives on in what we give.';
+let opening = ['ink-1', 'ink-2', 'ink-3', 'ink-4', 'handB-open0',
+  'handB-open1', 'handB-open2', 'handB-open3', 'handB-open4'];
+let frameTimes = [550, 450, 450, 650, 120, 100, 100, 100, 500];
+let noteNames = ['C2', 'E2', 'G2', 'D3', 'F3', 'A3', 'C4', 'G4'];
+let stepPoses = ['1', '1', '1', 'fist', 'stretch', 'thumb', 'down', 'ye'];
+let stepX = [.22, .5, .78, .5, .5, .5, .5, .5];
+let guideNotes = ['G4', 'C4', 'G2', 'A3', 'C4', 'G4', 'D3', 'C4'];
+let stepWords = ['Follow me to the left.',
+  'Come back to the middle.', 'Follow me to the right.',
+  'Make a gentle fist.', 'Open your hand.', 'Point your thumb up: a little laughter.',
+  'Point your thumb down: sadness has a voice, too.', 'Show two fingers: a little joy.'];
 
-let scene = "ready";
-
-let startedAt = 0;
-let touchTime = 0;
-let turnTime = 0;
-
-let sharedMs = 0;
-let farewellAt = 0;
-let inkPosition;
-
-let generation = 0;
-let rebirth = null;
-
-const TOGETHER_TIME = 30000;
-const FOLLOW_DELAY = 350;
-
-let openingFrames = [
-  "ink-1",
-  "ink-2",
-  "ink-3",
-  "ink-4",
-  "handB-open0",
-  "handB-open1",
-  "handB-open2",
-  "handB-open3",
-  "handB-open4"
-];
-
-let frameTimes = [
-  600, 450, 450, 650,
-  450, 300, 300, 350, 600
-];
-
-//handtracking
-
-let handModel;
-let camera;
-let cameraStream;
-
-let startingCamera = false;
-let tracking = false;
-let cameraMessage = "";
-
-let showPreview = false;
-
-let latestHand;
-let lastSeen = 0;
-
-let poseHistory = [];
-
-let pendingPose = "";
-let pendingSince = 0;
-let currentPose = "1";
-
-let player;
-let companion;
-
-//loading
-
+//loading images/sounds/hand-tracking
 function preload() {
-  loadPicture("paper", "background.jpg");
-
-  for (let i = 0; i < openingFrames.length; i++) {
-    let name = openingFrames[i];
-    loadPicture(name, name + ".PNG");
-  }
-
-  loadPicture("handA-reachOut", "handA-reachOut.PNG");
-
-  let poseNames = [
-    "1", "stretch", "bend", "fist",
-    "'30", "'60", "'90"
-  ];
-
-  for (let i = 0; i < poseNames.length; i++) {
-    let pose = poseNames[i];
-
-    loadPicture(
-      "handA-" + pose,
-      "handA-" + pose + ".PNG"
-    );
-
-    loadPicture(
-      "handB-" + pose,
-      "handB-" + pose + ".PNG"
-    );
-  }
-
-  loadPicture("handA-thumb", "thumbA.PNG");
-  loadPicture("handB-thumb", "thumbB.PNG");
-
-  loadPicture("handA-ye", "yeA.PNG");
-  loadPicture("handB-ye", "yeB.PNG");
-
-  loadPicture("youngReach", "reachOut.PNG");
-
-  loadGestureSounds();
-}
-
-function loadPicture(name, filename) {
-  art[name] = loadImage(
-    "assets/" + filename,
-
-    function () {
-      // 图片加载完成
-    },
-
-    function () {
-      loadErrors.push(filename);
+  model = ml5.handPose({ maxHands: 2, flipped: true });
+  loadPicture('paper', 'background.jpg');
+  loadPicture('glowing', 'glowing.PNG');
+  loadPicture('reach', 'reachOut.PNG');
+  loadPicture('handA-reachOut', 'handA-reachOut.PNG');
+  for (let i = 0; i < opening.length; i++) loadPicture(opening[i], opening[i] + '.PNG');
+  let sides = ['A', 'O', 'B'];
+  let poses = ['1', 'bend', 'fist', 'stretch', "'30", "'60", "'90"];
+  for (let i = 0; i < sides.length; i++) {
+    for (let j = 0; j < poses.length; j++) {
+      let name = 'hand' + sides[i] + '-' + poses[j]; loadPicture(name, name + '.PNG');
     }
-  );
+    loadPicture('thumb' + sides[i], 'thumb' + sides[i] + '.PNG');
+    loadPicture('ye' + sides[i], 'ye' + sides[i] + '.PNG');
+    let ending = '.jpg'; if (sides[i] === 'A') ending = '.PNG';
+    loadPicture('down' + sides[i], 'thumbDown-' + sides[i] + ending);
+  }
+  for (let i = 0; i < noteNames.length; i++) loadAudio(noteNames[i], 'cello-' + noteNames[i] + '.wav');
+  loadAudio('cry', 'cry.mp3'); loadAudio('laugh', 'laugh.mp3'); loadAudio('ye', 'ye.mp3');
 }
-
-
+function loadPicture(key, file) {
+  pictures[key] = loadImage('assets/' + file, undefined, function () { missing.push(file); });
+}
+function loadAudio(key, file) {
+  sounds[key] = loadSound('assets/audio/' + file, undefined, function () { missing.push(file); });
+}
+function canvasHeight() {
+  let panel = document.getElementById('narration');
+  let reserve = 110; if (panel && !panel.hidden) reserve = panel.offsetHeight + 40;
+  return max(200, windowHeight - reserve);
+}
 function setup() {
-  let canvas = createCanvas(windowWidth, windowHeight);
-  canvas.parent("canvas-root");
-
-  pixelDensity(1);
-
-  textFont("Georgia");
-  textAlign(CENTER, CENTER);
-
-  resetExperience();
+  createCanvas(windowWidth, canvasHeight()).parent('canvas-root'); pixelDensity(1);
+  textFont('Georgia'); textAlign(CENTER, CENTER); prepareWords();
+  select('#begin').mousePressed(begin);
+  select('#settings-toggle').mousePressed(toggleSettings);
+  select('#settings-close').mousePressed(closeSettings);
+  select('#letter-open').mousePressed(openLetter);
+  select('#letter-close').mousePressed(closeLetter);
+  select('#mute').mousePressed(toggleSound); select('#preview').mousePressed(toggleTracking);
+  select('#restart').mousePressed(restart); select('#again').mousePressed(restart);
+  select('#retry').mousePressed(connectCamera); select('#continue').mousePressed(nextStep);
+  select('#begin').elt.disabled = missing.length > 0;
+  setText('status', 'Ready. Allow the camera after clicking Begin.');
+  if (missing.length > 0) setText('status', 'Missing files: ' + missing.join(', '));
+}
+function begin() {
+  userStartAudio();
+  select('#begin').elt.disabled = true; setText('status', 'Please allow the camera…');
+  connectCamera();
+}
+function toggleSettings() {
+  let open = select('#controls').elt.hidden;
+  setVisible('controls', open);
+  select('#settings-toggle').elt.setAttribute('aria-expanded', String(open));
+}
+function closeSettings() {
+  setVisible('controls', false);
+  select('#settings-toggle').elt.setAttribute('aria-expanded', 'false');
+}
+function openLetter() { select('#letter').elt.showModal(); }
+function closeLetter() { select('#letter').elt.close(); }
+function connectCamera() {
+  if (video) {
+    model.detectStop();
+    if (video.elt.srcObject) {
+      let tracks = video.elt.srcObject.getTracks();
+      for (let i = 0; i < tracks.length; i++) tracks[i].stop();
+    }
+    video.remove();
+  }
+  video = createCapture(VIDEO, cameraReady); video.size(640, 480); video.hide();
+}
+function cameraReady() {
+  model.detectStart(video, gotHands);
+  setVisible('welcome', false); setVisible('settings-toggle', true); setVisible('narration', true);
+  closeSettings(); restart();
+}
+function toggleSound() {
+  muted = !muted; outputVolume(muted ? 0 : 1); setText('mute', muted ? 'Sound · off' : 'Sound · on');
+}
+function toggleTracking() {
+  trackingVisible = !trackingVisible;
+  setText('preview', trackingVisible ? 'Hand guide · on' : 'Hand guide · off');
+}
+function restart() {
+  stopSounds(); player = new Hand('A'); elder = new Hand('O'); child = new Hand('B');
+  active = 0; step = 0; lastSeen = -99999; wakeReady = false; traceX = []; traceY = [];
+  wrongHand = false; distanceHint = ''; pending = '1'; stablePose = '1';
+  musicKey = ''; lastVoice = -99999; lastNote = -99999;
+  revealTarget = .1; revealEdge = .1; wipeStarted = false; cursorX = .1; cursorY = .45;
+  setVisible('ending-actions', false); closeLetter(); closeSettings(); changeScene('opening');
+}
+function changeScene(name) {
+  scene = name; age = 0; hold = 0; voicePose = ''; voicePlayed = false; setVisible('continue', false);
+}
+function setVisible(id, show) { select('#' + id).elt.hidden = !show; }
+function setText(id, message) {
+  let element = select('#' + id).elt;
+  if (element.textContent !== message) element.textContent = message;
+}
+function say(speaker, story, hint) {
+  setText('speaker', speaker); setText('story', story); setText('hint', hint);
+}
+function seen() { return points && !wrongHand && millis() - lastSeen < 500; }
+// Distance is advice only; it never blocks any interaction.
+function usable() { return seen(); }
+function hint() {
+  if (wrongHand) return 'Please use your right hand.';
+  if (distanceHint !== '') return distanceHint;
+  return 'Keep your whole right hand in view. About 50–80 cm may feel comfortable.';
 }
 
-function resetExperience() {
-  clearGestureAudio(0.2);
-
-  scene = "ready";
-
-  sharedMs = 0;
-  touchTime = 0;
-
-  generation = 0;
-  rebirth = null;
-  inkPosition = undefined;
-
-  poseHistory = [];
-  latestHand = undefined;
-  lastSeen = 0;
-
-  currentPose = "1";
-  pendingPose = "";
-  pendingSince = 0;
-
-  player = new SpriteHand();
-  companion = new SpriteHand();
+class Hand {
+  constructor(side) {
+    this.side = side; this.x = .5; this.y = .5; this.size = 1; this.pose = '1';
+  }
+  follow(x, y, speed) { this.x = lerp(this.x, x, speed); this.y = lerp(this.y, y, speed); }
+  display(opacity = 255) {
+    let name = 'hand' + this.side + '-' + this.pose;
+    if (this.pose === 'thumb') name = 'thumb' + this.side;
+    if (this.pose === 'down') name = 'down' + this.side;
+    if (this.pose === 'ye') name = 'ye' + this.side;
+    sprite(name, this.x * width, this.y * height, this.size, opacity);
+  }
 }
-
-//maindrawing
-
+function sprite(name, x, y, size = 1, opacity = 255) {
+  let picture = pictures[name]; if (!picture) return;
+  let h = min(height * 1.12, width * .95) * size;
+  push(); imageMode(CENTER); blendMode(MULTIPLY); tint(255, opacity);
+  image(picture, x, y, h * picture.width / picture.height, h); pop();
+}
+function glow(x, y) { sprite('glowing', x * width, y * height, .24, 130); }
 function draw() {
-  background("#eee7d8");
-
-  if (loadErrors.length > 0) {
-    caption(
-      "Missing images\n" + loadErrors.join("\n"),
-      height / 2
-    );
-    return;
+  if (document.hidden) { stopSounds(); musicKey = ''; return; }
+  let wanted = canvasHeight(); if (abs(height - wanted) > 2) resizeCanvas(windowWidth, wanted);
+  updateCello();
+  background('#eee7d8');
+  let paper = pictures.paper;
+  if (paper) {
+    let s = max(width / paper.width, windowHeight / paper.height);
+    image(paper, (width - paper.width * s) / 2, 0, paper.width * s, paper.height * s);
   }
-
-  drawPaper();
-
-  if (scene === "ready") {
-    drawReady();
-  } else if (scene === "opening") {
-    drawOpening();
-  } else if (scene === "reach") {
-    drawReach();
-  } else if (scene === "turn") {
-    drawTurn();
-  } else if (scene === "play") {
-    drawPlay();
-  } else if (
-    scene === "farewell" ||
-    scene === "ending"
-  ) {
-    drawFarewell();
+  if (scene === 'welcome') return;
+  let dt = min(deltaTime, 50); age += dt;
+  for (let i = 0; i < traceX.length; i++) sprite('glowing', traceX[i] * width, traceY[i] * height, .14, 22);
+  if (seen()) {
+    player.follow((points[0].x + points[9].x) / 1280, (points[0].y + points[9].y) / 960, .2);
+    player.size = constrain(dist(points[0].x, points[0].y, points[9].x, points[9].y) / 120, .72, 1.12);
+    player.pose = stablePose;
   }
-
-  if (showPreview && scene !== "ready") {
-    drawPreview();
+  if (scene === 'opening') drawOpening();
+  else if (scene === 'reach' || scene === 'wake') drawContact(dt);
+  else if (scene === 'guide') drawGuide(dt);
+  else if (scene === 'elder' || scene === 'child') drawTogether(dt);
+  else if (scene === 'dissolve') drawFarewell();
+  else if (scene === 'birth') drawBirth();
+  else if (scene === 'reveal') drawReveal();
+  else if (scene === 'end') {
+    image(clearWords, width * .1, height * .4, width * .8, width * .072);
+    say('What stays', 'The care you received now lives in the care you give.', 'This encounter is complete. You can meet again, or open the letter.');
   }
-
-  updateGestureAudio();
+  if (trackingVisible && scene !== 'end') drawTracking();
+  setVisible('distance', false);
+  if ((!seen() || distanceHint !== '') && scene !== 'opening' && scene !== 'end') {
+    setText('distance', hint()); setVisible('distance', true);
+  }
 }
-
-function drawPaper() {
-  let picture = art.paper;
-
-  let pictureScale = max(
-    width / picture.width,
-    height / picture.height
-  );
-
-  image(
-    picture,
-    (width - picture.width * pictureScale) / 2,
-    (height - picture.height * pictureScale) / 2,
-    picture.width * pictureScale,
-    picture.height * pictureScale
-  );
-}
-
-function sprite(
-  name,
-  x,
-  y,
-  size = 1,
-  rotation = 0,
-  opacity = 255
-) {
-  let picture = art[name];
-
-  if (!picture || !picture.width) return;
-
-  let h = min(
-    height * 0.95,
-    width * 1.05
-  ) * size;
-
-  push();
-
-  translate(x, y);
-  rotate(rotation);
-
-  imageMode(CENTER);
-  blendMode(MULTIPLY);
-  tint(255, opacity);
-
-  image(
-    picture,
-    0,
-    0,
-    h * picture.width / picture.height,
-    h
-  );
-
-  pop();
-}
-
-function caption(message, y = height * 0.88) {
-  push();
-
-  noStroke();
-  fill(33, 76, 65);
-
-  textSize(constrain(width * 0.016, 15, 22));
-  textLeading(29);
-
-  text(message, width / 2, y);
-
-  pop();
-}
-
-//starting
-
-function drawReady() {
-  push();
-
-  noStroke();
-  fill("#294f47");
-
-  textSize(constrain(width * 0.07, 42, 86));
-  text("What Stays", width / 2, height * 0.33);
-
-  pop();
-
-  caption(
-    "Use your RIGHT hand.\n" +
-    "Move, spread your fingers, or make a fist.",
-    height * 0.48
-  );
-
-  push();
-
-  rectMode(CENTER);
-
-  stroke(58, 105, 91, 160);
-  fill(68, 126, 111, 18);
-
-  rect(
-    width / 2,
-    height * 0.65,
-    180,
-    54,
-    3
-  );
-
-  noStroke();
-  fill("#294f47");
-  textSize(21);
-
-  text("Begin", width / 2, height * 0.65);
-
-  pop();
-
-  caption(
-    "Camera access is needed. Your camera image stays hidden.",
-    height * 0.82
-  );
-}
-
-//opening animation
-
 function drawOpening() {
-  let elapsed = millis() - startedAt;
-  let boundary = 0;
-
-  for (let i = 0; i < openingFrames.length; i++) {
-    if (elapsed < boundary + frameTimes[i]) {
-      sprite(
-        openingFrames[i],
-        width / 2,
-        height / 2
-      );
-      return;
+  let start = 0;
+  for (let i = 0; i < opening.length; i++) {
+    if (age < start + frameTimes[i]) {
+      sprite(opening[i], width * .5, height * .5, .9);
+      if (i < 4) sprite(opening[i + 1], width * .5, height * .5, .9, 255 * (age - start) / frameTimes[i]);
+      say('Before you', 'An older hand comes back to you.', 'This is the hand that once showed you the way.'); return;
     }
-
-    boundary += frameTimes[i];
+    start += frameTimes[i];
   }
-
-  scene = "reach";
+  elder.pose = 'stretch'; changeScene('reach');
 }
-
-//tracking condition
-
-function handVisible() {
-  return (
-    tracking &&
-    latestHand &&
-    poseHistory.length > 0 &&
-    millis() - lastSeen < 650
-  );
+function drawContact(dt) {
+  let waking = scene === 'wake';
+  if (waking) {
+    let inkSize = .85 + .28 * (1 - exp(-age / 10000));
+    sprite('ink-4', width * .5, height * .5, inkSize);
+  }
+  else sprite('handB-open4', width * .5, height * .5, .9);
+  if (seen()) sprite(waking ? 'reach' : 'handA-reachOut', player.x * width, player.y * height, player.size);
+  say(waking ? 'What remains' : 'The older hand', waking ? 'A trace of the older hand remains.' : playerName + ', take your time. I will guide you.',
+    usable() ? (waking ? 'Draw back, then reach toward the ink.' : 'Touch the waiting hand and stay briefly.') : hint());
+  if (!usable()) { hold = 0; if (waking) wakeReady = true; return; }
+  let near = dist(player.x * width, player.y * height, width * .5, height * .5) < min(width, height) * .2;
+  if (waking && !wakeReady) { if (!near) wakeReady = true; return; }
+  if (near) { hold += dt; glow(.5, .5); } else hold = 0;
+  if (hold > 850) { if (waking) changeScene('birth'); else changeScene('guide'); }
 }
-
-function cameraHint() {
-  if (cameraMessage !== "") {
-    return cameraMessage;
-  }
-
-  if (tracking) {
-    return "Raise your RIGHT hand in front of the camera.";
-  }
-
-  return (
-    "Click to enable the camera.\n" +
-    "Then raise your RIGHT hand."
-  );
+function drawGuide(dt) {
+  elder.pose = stepPoses[step]; elder.follow(stepX[step], .5, .08); elder.size = .94;
+  elder.display(); if (seen()) player.display(160);
+  say('The older hand', playerName + ', ' + stepWords[step], usable() ? (age < 1500 ? 'Watch me first.' : 'Move onto my hand, then hold gently.') : hint());
+  if (age > 11000) setVisible('continue', true);
+  let match = player.pose === stepPoses[step];
+  if (step < 3) match = abs(player.x - stepX[step]) < .13;
+  if (step === 4) match = player.pose === 'stretch' || player.pose === '1';
+  let near = dist(player.x * width, player.y * height, elder.x * width, elder.y * height) < min(width, height) * .19;
+  if (usable() && age > 1500 && match && near) { hold += dt; gestureSound(); } else hold = 0;
+  if (hold > 500) { playSound(guideNotes[step], false); nextStep(); }
 }
-
-//glowing
-
-function glow(x, y, radius, amount = 1) {
-  push();
-
-  noStroke();
-
-  for (let i = 20; i >= 1; i--) {
-    let diameter = radius * 2 * i / 20;
-
-    fill(
-      68,
-      185,
-      150,
-      5 * amount
-    );
-
-    circle(x, y, diameter);
-  }
-
-  pop();
+function nextStep() {
+  if (scene !== 'guide') return; step++;
+  if (step === stepPoses.length) { active = 0; changeScene('elder'); }
+  else { age = 0; hold = 0; setVisible('continue', false); }
 }
-
-//reaching out and touching
-
-function drawReach() {
-  let targetX = width / 2;
-  let targetY = height * 0.45;
-
-  sprite(
-    "handB-open4",
-    targetX,
-    targetY
-  );
-
-  if (!handVisible()) {
-    if (millis() - lastSeen > 650) {
-      touchTime = 0;
-    }
-
-    caption(cameraHint());
-    return;
+function drawTogether(dt) {
+  let young = scene === 'child', companion = elder;
+  if (young) companion = child;
+  if (usable()) {
+    active += dt; companion.follow(player.x - .025, player.y - .035, .045); companion.pose = player.pose;
+    playMusic();
+    if (frameCount % 90 === 0 && traceX.length < 18) { traceX.push(player.x); traceY.push(player.y); }
   }
-
-  let pose = poseHistory[poseHistory.length - 1];
-
-  player.update(pose);
-
-  sprite(
-    "handA-reachOut",
-    player.x,
-    player.y,
-    player.size
-  );
-
-  let distance = dist(
-    player.x,
-    player.y,
-    targetX,
-    targetY
-  );
-
-  let contactRadius = min(width, height) * 0.24;
-
-  if (distance < contactRadius) {
-    if (touchTime === 0) {
-      touchTime = millis();
-    }
-
-    let progress = constrain(
-      (millis() - touchTime) / 500,
-      0,
-      1
-    );
-
-    glow(
-      (player.x + targetX) / 2,
-      (player.y + targetY) / 2,
-      100,
-      progress
-    );
-
-    caption("Keep your hand here.");
-
-    if (progress >= 1) {
-      companion.update(pose, true);
-
-      touchTime = 0;
-      turnTime = millis();
-
-      scene = "turn";
-    }
-  } else {
-    touchTime = 0;
-
-    caption(
-      "Move your drawn hand toward the waiting hand.\n" +
-      "Keep your RIGHT hand in view."
-    );
+  let growth = constrain(active / 36000, 0, 1); companion.size = player.size;
+  if (young) companion.size = player.size * lerp(.55, .75, growth);
+  companion.display(); player.display(220);
+  if (usable()) glow((player.x + companion.x) / 2, (player.y + companion.y) / 2);
+  let story = playerName + ', move on your own now. I am here.';
+  if (active > 8000) story = 'Once, I held your hand while you learned.';
+  if (active > 16000) story = 'One day, you will guide another.';
+  if (young) {
+    story = address + ', will you show me how?';
+    if (active > 11000) story = address + ', I am learning from you.';
+    if (active > 24000) story = 'Look, ' + address + '. I am growing. Soon I can lead, too.';
   }
+  say(young ? 'The younger hand' : 'The older hand', story, usable() ?
+    (young ? 'Spend a little time together. The younger hand is growing.' : 'Thumb up: laugh · Thumb down: cry · V: joy.') : hint());
+  if (!young && active >= 24000) { fadeCello(); changeScene('dissolve'); }
+  if (young && active >= 36000) { fadeCello(); cursorX = .1; cursorY = .45; changeScene('reveal'); }
 }
-//transition after touching
-
-function drawTurn() {
-  let progress = constrain(
-    (millis() - turnTime) / 900,
-    0,
-    1
-  );
-
-  sprite(
-    "handA-reachOut",
-    player.x,
-    player.y,
-    player.size,
-    0,
-    255 * (1 - progress)
-  );
-
-  sprite(
-    "handB-open4",
-    width / 2,
-    height * 0.45,
-    1,
-    0,
-    255 * (1 - progress)
-  );
-
-  sprite(
-    "handA-1",
-    player.x,
-    player.y,
-    player.size,
-    0,
-    255 * progress
-  );
-
-  sprite(
-    "handB-1",
-    companion.x - 25,
-    companion.y - 15,
-    companion.size,
-    0,
-    255 * progress
-  );
-
-  glow(player.x, player.y, 100, 0.7);
-
-  if (progress >= 1) {
-    scene = "play";
-  }
-}
-
-//accompanying interaction
-
-function updatePlayer() {
-  if (handVisible()) {
-    let newest = poseHistory[poseHistory.length - 1];
-    player.update(newest);
-  }
-}
-
-function drawPlay() {
-  let visible = handVisible();
-
-  updatePlayer();
-
-  if (visible) {
-    if (!companion.ready) {
-      companion.update(
-        poseHistory[poseHistory.length - 1],
-        true
-      );
-    }
-
-    let delayedPose;
-
-    for (let i = 0; i < poseHistory.length; i++) {
-      let pose = poseHistory[i];
-
-      if (pose.time <= millis() - FOLLOW_DELAY) {
-        delayedPose = pose;
-      }
-    }
-
-    if (delayedPose) {
-      companion.update(delayedPose);
-    }
-
-    if (!document.hidden) {
-      sharedMs += min(deltaTime, 100);
-    }
-  }
-
-  drawStableHand(companion, "B", -25, -15);
-  drawStableHand(player, "A");
-
-  if (player.ready && companion.ready) {
-    let distance = dist(
-      player.x,
-      player.y,
-      companion.x - 25,
-      companion.y - 15
-    );
-
-    if (distance < min(width, height) * 0.16) {
-      glow(
-        (player.x + companion.x - 25) / 2,
-        (player.y + companion.y - 15) / 2,
-        85,
-        0.5
-      );
-    }
-  }
-
-  drawTrace();
-
-  let message;
-
-  if (generation === 0) {
-    message =
-      "It follows you. Try moving, opening your hand, or making a fist.";
-  } else {
-    message =
-      "Now a smaller hand follows you. Move gently and let it follow.";
-  }
-
-  if (visible) {
-    caption(
-      message +
-      "\nRIGHT hand · Peace: cry · Thumbs up: laugh · V: tracking · R: restart"
-    );
-  } else {
-    caption(cameraHint());
-  }
-
-  if (
-    generation === 0 &&
-    sharedMs >= TOGETHER_TIME
-  ) {
-    inkPosition = {
-      x: companion.x - 25,
-      y: companion.y - 15,
-      size: companion.size
-    };
-
-    farewellAt = millis();
-    scene = "farewell";
-  }
-}
-
-function drawStableHand(
-  hand,
-  side,
-  offsetX = 0,
-  offsetY = 0,
-  opacity = 255
-) {
-  let x = width / 2;
-  let y = height * 0.45;
-
-  if (hand.ready && Number.isFinite(hand.x)) {
-    x = hand.x;
-  }
-
-  if (hand.ready && Number.isFinite(hand.y)) {
-    y = hand.y;
-  }
-
-  let size = 1;
-  let rotation = 0;
-
-  if (Number.isFinite(hand.size)) {
-    size = constrain(hand.size, 0.7, 1.3);
-  }
-
-  if (Number.isFinite(hand.rotation)) {
-    rotation = hand.rotation;
-  }
-
-  let name = "hand" + side + "-" + hand.pose;
-
-  if (!art[name] || !art[name].width) {
-    name = "hand" + side + "-1";
-  }
-
-  if (side === "B" && generation === 1) {
-    size *= 0.55;
-  }
-
-  sprite(
-    name,
-    x + offsetX,
-    y + offsetY,
-    size,
-    rotation,
-    opacity
-  );
-}
-
-//remaining
-
-function drawTrace() {
-  if (!player.ready) return;
-
-  push();
-
-  translate(player.x, player.y);
-  rotate(player.rotation);
-
-  let y = min(
-    height * 0.95,
-    width * 1.05
-  ) * player.size * 0.12;
-
-  glow(
-    0,
-    y,
-    42 * player.size,
-    0.6
-  );
-
-  noFill();
-  stroke(53, 143, 118, 115);
-  strokeWeight(1.5);
-
-  bezier(
-    -15, y + 4,
-    -5, y - 7,
-    8, y + 10,
-    18, y - 2
-  );
-
-  pop();
-}
-
-//farewell and rebirth
-
 function drawFarewell() {
-  updatePlayer();
-
-  let ink = inkPosition;
-
-  if (!ink) {
-    ink = {
-      x: width / 2,
-      y: height * 0.45,
-      size: 1
-    };
+  let t = constrain(age / 6200, 0, 1); elder.display(255 * (1 - t));
+  sprite('ink-4', lerp(elder.x, .5, t) * width, lerp(elder.y, .5, t) * height, .85, 255 * t);
+  if (seen()) player.display(170);
+  say('A farewell', age < 3000 ? playerName + ', I cannot hold your hand forever.' : 'But the care you received does not have to end with me.', 'Something remains on the paper.');
+  if (t === 1) { wakeReady = false; changeScene('wake'); }
+}
+function drawBirth() {
+  active = 0;
+  child.x = player.x - .025; child.y = player.y - .035;
+  child.size = player.size * .55; child.pose = '1';
+  changeScene('child');
+}
+//ending text
+function prepareWords() {
+  if (clearWords) clearWords.remove();
+  clearWords = createGraphics(1000, 90); clearWords.pixelDensity(1);
+  clearWords.textFont('Georgia'); clearWords.textSize(34);
+  clearWords.textAlign(CENTER, CENTER); clearWords.fill('#28574f');
+  clearWords.text(THEME, 500, 45); mistyWords = clearWords.get(); mistyWords.filter(BLUR, 5);
+}
+function drawReveal() {
+  let w = width * .8, h = w * .09, left = width * .1, top = height * .4;
+  if (usable()) {
+    cursorX = lerp(cursorX, constrain(points[8].x / 640, 0, 1), .4);
+    cursorY = lerp(cursorY, constrain(points[8].y / 480, 0, 1), .4);
+    let onWords = abs(cursorY - (top + h / 2) / height) < .22;
+    if (onWords && cursorX < .24) wipeStarted = true;
+    if (wipeStarted && onWords) revealTarget = max(revealTarget, constrain(cursorX + .045, .1, .9));
   }
-
-  if (
-    !rebirth ||
-    rebirth.farewellAt !== farewellAt
-  ) {
-    rebirth = {
-      farewellAt: farewellAt,
-      armed: false,
-      contactAt: 0,
-      wakeAt: 0
-    };
-  }
-
-  if (rebirth.wakeAt > 0) {
-    let progress = constrain(
-      (millis() - rebirth.wakeAt) / 1600,
-      0,
-      1
-    );
-
-    sprite(
-      "ink-4",
-      ink.x,
-      ink.y,
-      ink.size,
-      0,
-      255 * (1 - progress)
-    );
-
-    sprite(
-      "youngReach",
-      ink.x,
-      ink.y,
-      ink.size * lerp(0.4, 0.55, progress),
-      0,
-      255 * progress
-    );
-
-    drawStableHand(player, "A");
-    drawTrace();
-
-    glow(
-      ink.x,
-      ink.y,
-      85,
-      0.7 * (1 - progress)
-    );
-
-    caption("A smaller hand reaches back.");
-
-    if (progress >= 1) {
-      generation = 1;
-      sharedMs = 0;
-
-      companion = new SpriteHand();
-
-      companion.x = ink.x + 25;
-      companion.y = ink.y + 15;
-      companion.size = ink.size;
-      companion.pose = "1";
-      companion.ready = true;
-
-      scene = "play";
-    }
-
-    return;
-  }
-
-  let elapsed = millis() - farewellAt;
-
-  let progress = constrain(
-    elapsed / 5000,
-    0,
-    1
-  );
-
-  drawStableHand(
-    companion,
-    "B",
-    -25,
-    -15,
-    255 * (1 - progress)
-  );
-
-  sprite(
-    "ink-4",
-    ink.x,
-    ink.y,
-    ink.size,
-    0,
-    255 * progress
-  );
-
-  drawStableHand(player, "A");
-  drawTrace();
-
-  if (progress < 1) {
-    caption("Stay for a moment.");
-    return;
-  }
-
-  scene = "ending";
-
-  if (elapsed < 7000) {
-    caption("Their touch stays with you.");
-    return;
-  }
-
-  let visible = handVisible();
-  let distance = Infinity;
-
-  if (visible) {
-    distance = dist(
-      player.x,
-      player.y,
-      ink.x,
-      ink.y
-    );
-  }
-
-  let radius = min(width, height) * 0.22;
-
-  if (
-    !visible ||
-    distance > radius * 1.25
-  ) {
-    rebirth.armed = true;
-  }
-
-  if (!rebirth.armed) {
-    caption(
-      "Move your hand away for a moment.\n" +
-      "Then reach toward the ink."
-    );
-    return;
-  }
-
-  if (!visible) {
-    rebirth.contactAt = 0;
-
-    caption(
-      "Raise your RIGHT hand.\n" +
-      "Reach toward the ink."
-    );
-    return;
-  }
-
-  if (distance < radius) {
-    if (rebirth.contactAt === 0) {
-      rebirth.contactAt = millis();
-    }
-
-    let contactProgress = constrain(
-      (millis() - rebirth.contactAt) / 650,
-      0,
-      1
-    );
-
-    glow(
-      ink.x,
-      ink.y,
-      100,
-      contactProgress
-    );
-
-    caption("Stay close.");
-
-    if (contactProgress >= 1) {
-      rebirth.wakeAt = millis();
-    }
-  } else {
-    rebirth.contactAt = 0;
-
-    caption(
-      "Reach toward the ink.\n" +
-      "Keep your RIGHT hand in view."
-    );
-  }
+  revealEdge = lerp(revealEdge, revealTarget, .22);
+  let fraction = constrain((revealEdge - .1) / .8, 0, 1);
+  if (fraction < .999) image(mistyWords, left + w * fraction, top, w * (1 - fraction), h, 1000 * fraction, 0, 1000 * (1 - fraction), 90);
+  if (fraction > .001) image(clearWords, left, top, w * fraction, h, 0, 0, 1000 * fraction, 90);
+  child.x = map(constrain(age % 5500, 700, 4500), 700, 4500, .1, .9); child.y = .67;
+  child.size = player.size * .75; child.pose = '1'; child.display();
+  if (usable()) { push(); fill('#36947a'); noStroke(); circle(cursorX * width, cursorY * height, 20); pop(); }
+  say('The younger hand', 'Mama, follow me. Let us see what you have left with me.',
+    usable() ? (wipeStarted ? 'Gently sweep across the words.' : 'Bring the green fingertip to the left end of the words.') : hint());
+  if (revealEdge > .895) { changeScene('end'); setVisible('ending-actions', true); }
 }
 
-
-class SpriteHand {
-  constructor() {
-    this.x = width / 2;
-    this.y = height * 0.45;
-
-    this.size = 1;
-    this.rotation = 0;
-
-    this.pose = "1";
-    this.ready = false;
+//translating ml5
+function gotHands(results) {
+  let hand;
+  for (let i = 0; i < results.length; i++) if (results[i].handedness === RIGHT_LABEL) hand = results[i];
+  wrongHand = results.length > 0 && !hand; if (!hand) return;
+  points = hand.keypoints; lastSeen = millis();
+  let ratio = dist(points[0].x, points[0].y, points[9].x, points[9].y) / 480;
+  distanceHint = '';
+  if (ratio > .28) distanceHint = 'A little more space may help tracking. You can keep playing.';
+  if (ratio < .065) distanceHint = 'You can move closer if you wish. Keep your whole hand visible.';
+  let pose = readPose(points);
+  if (pose !== pending) { pending = pose; pendingSince = millis(); }
+  if (millis() - pendingSince > 130) stablePose = pending;
+}
+function readPose(p) {
+  let length = max(1, dist(p[0].x, p[0].y, p[9].x, p[9].y)), fingers = [];
+  for (let b = 5; b <= 17; b += 4) fingers.push(
+    dist(p[0].x, p[0].y, p[b + 3].x, p[b + 3].y) > dist(p[0].x, p[0].y, p[b + 1].x, p[b + 1].y) * 1.13);
+  let count = 0; for (let i = 0; i < 4; i++) if (fingers[i]) count++;
+  if (fingers[0] && fingers[1] && !fingers[2] && !fingers[3]) return 'ye';
+  let dx = p[4].x - p[2].x, dy = p[4].y - p[2].y;
+  let straight = dist(p[2].x, p[2].y, p[4].x, p[4].y) >
+    dist(p[2].x, p[2].y, p[3].x, p[3].y) * 1.55;
+  let vertical = abs(dy) > abs(dx) * 1.15;
+  let top = min(p[5].y, p[9].y, p[13].y, p[17].y);
+  let bottom = max(p[6].y, p[10].y, p[14].y, p[18].y);
+  if (count <= 1 && straight && vertical) {
+    if (dy < -length * .48 && p[4].y < top - length * .18) return 'thumb';
+    if (dy > length * .48 && p[4].y > bottom + length * .3) return 'down';
   }
-
-  update(target, instant = false) {
-    if (
-      !target ||
-      !Number.isFinite(target.nx) ||
-      !Number.isFinite(target.ny)
-    ) {
-      return;
+  if (count <= 1) return 'fist';
+  if (count === 0) return 'fist'; if (count < 3) return 'bend';
+  // Approximate side view from the visible palm width; not a 3D angle measurement.
+  let palmWidth = dist(p[5].x, p[5].y, p[17].x, p[17].y) / length;
+  if (palmWidth < .3) return "'90"; if (palmWidth < .45) return "'60";
+  if (palmWidth < .6) return "'30";
+  if (dist(p[8].x, p[8].y, p[20].x, p[20].y) > length * 1.05) return 'stretch'; return '1';
+}
+function drawTracking() {
+  let w = min(155, width * .2), h = w * .75, x = width - w - 16;
+  push(); noStroke(); fill(242, 237, 223, 220); rect(x, 18, w, h);
+  if (seen()) {
+    let chains = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]];
+    stroke('#36947a');
+    for (let i = 0; i < chains.length; i++) for (let j = 1; j < chains[i].length; j++) {
+      let a = points[chains[i][j - 1]], b = points[chains[i][j]];
+      line(x + a.x / 640 * w, 18 + a.y / 480 * h, x + b.x / 640 * w, 18 + b.y / 480 * h);
     }
-
-    let speed = 0.45;
-
-    if (instant || !this.ready) {
-      speed = 1;
-    }
-
-    this.x = lerp(
-      this.x,
-      target.nx * width,
-      speed
-    );
-
-    this.y = lerp(
-      this.y,
-      target.ny * height,
-      speed
-    );
-
-    if (Number.isFinite(target.size)) {
-      this.size = lerp(
-        this.size,
-        target.size,
-        speed
-      );
-    }
-
-    if (Number.isFinite(target.rotation)) {
-      this.rotation = lerp(
-        this.rotation,
-        target.rotation,
-        speed
-      );
-    }
-
-    this.pose = target.pose || "1";
-    this.ready = true;
   }
+  fill('#28574f'); noStroke(); textSize(11);
+  text(seen() ? 'Right hand · ' + stablePose : 'Keep the whole hand in view', x + w / 2, h + 32); pop();
 }
 
-//gesture classification
-
-function classify(hand) {
-  let p = hand.keypoints;
-
-  let length = max(
-    1,
-    dist(
-      p[0].x, p[0].y,
-      p[9].x, p[9].y
-    )
-  );
-
-  let fingerBases = [5, 9, 13, 17];
-  let fingers = [];
-  let extended = 0;
-
-  for (let i = 0; i < fingerBases.length; i++) {
-    let base = fingerBases[i];
-
-    let tip = p[base + 3];
-    let joint = p[base + 1];
-
-    let tipDistance = dist(
-      p[0].x, p[0].y,
-      tip.x, tip.y
-    );
-
-    let jointDistance = dist(
-      p[0].x, p[0].y,
-      joint.x, joint.y
-    );
-
-    let isExtended =
-      tipDistance > jointDistance * 1.12;
-
-    fingers.push(isExtended);
-
-    if (isExtended) {
-      extended++;
-    }
-  }
-
-  let indexUp = fingers[0];
-  let middleUp = fingers[1];
-  let ringUp = fingers[2];
-  let pinkyUp = fingers[3];
-
-  let isPeace =
-    indexUp &&
-    middleUp &&
-    !ringUp &&
-    !pinkyUp &&
-    dist(
-      p[8].x, p[8].y,
-      p[12].x, p[12].y
-    ) > length * 0.25;
-
-  // 拇指关节两侧向量的夹角
-  let ax = p[2].x - p[3].x;
-  let ay = p[2].y - p[3].y;
-
-  let bx = p[4].x - p[3].x;
-  let by = p[4].y - p[3].y;
-
-  let thumbCosine =
-    (ax * bx + ay * by) /
-    max(
-      1,
-      Math.hypot(ax, ay) * Math.hypot(bx, by)
-    );
-
-  let isThumbUp =
-    extended === 0 &&
-    thumbCosine < -0.65 &&
-    p[4].y < p[2].y - length * 0.25 &&
-    dist(
-      p[4].x, p[4].y,
-      p[5].x, p[5].y
-    ) > length * 0.55;
-
-  let name = "1";
-
-  if (isPeace) {
-    name = "ye";
-  } else if (isThumbUp) {
-    name = "thumb";
-  } else if (extended <= 1) {
-    name = "fist";
-  } else if (extended < 4) {
-    name = "bend";
-  } else {
-    let angle = palmTurn(hand);
-
-    if (angle > 75) {
-      name = "'90";
-    } else if (angle > 45) {
-      name = "'60";
-    } else if (angle > 25) {
-      name = "'30";
-    } else {
-      let spread = dist(
-        p[8].x, p[8].y,
-        p[20].x, p[20].y
-      ) / length;
-
-      if (spread > 1.05) {
-        name = "stretch";
-      }
-    }
-  }
-
-  return {
-    name: name,
-    extended: extended,
-    length: length
-  };
+//replacing sounds
+function playMusic() {
+  let zone = constrain(floor(player.x * 3), 0, 2), notes = ['G4', 'C4', 'G2'];
+  if (player.pose === 'fist') notes = ['C4', 'G2', 'C2'];
+  if (player.pose === 'bend') notes = ['G4', 'A3', 'E2'];
+  if (player.pose.charAt(0) === "'") notes = ['A3', 'F3', 'D3'];
+  let key = notes[zone];
+  if (key !== musicKey && millis() - lastNote > 950) { if (playSound(key, false)) musicKey = key; }
+  gestureSound();
 }
-
-
-function palmTurn(hand) {
-  let p = hand.keypoints3D;
-
-  if (!p || p.length < 21) {
-    return 0;
-  }
-
-  let ax = p[5].x - p[0].x;
-  let ay = p[5].y - p[0].y;
-  let az = p[5].z - p[0].z;
-
-  let bx = p[17].x - p[0].x;
-  let by = p[17].y - p[0].y;
-  let bz = p[17].z - p[0].z;
-
-  let nx = ay * bz - az * by;
-  let ny = az * bx - ax * bz;
-  let nz = ax * by - ay * bx;
-
-  let magnitude = Math.hypot(nx, ny, nz);
-
-  if (
-    !Number.isFinite(magnitude) ||
-    magnitude < 0.000001
-  ) {
-    return 0;
-  }
-
-  return Math.acos(
-    Math.min(1, Math.abs(nz) / magnitude)
-  ) * 180 / Math.PI;
+function gestureSound() {
+  let key = ''; if (player.pose === 'down') key = 'cry';
+  if (player.pose === 'thumb') key = 'laugh'; if (player.pose === 'ye') key = 'ye';
+  if (key !== voicePose) { voicePose = key; voiceSince = millis(); voicePlayed = false; }
+  if (key !== '' && !voicePlayed && millis() - voiceSince > 330) voicePlayed = playSound(key, true);
 }
-
-//saving pose
-
-function savePose(hand) {
-  let p = hand.keypoints;
-  let result = classify(hand);
-
-  if (pendingPose !== result.name) {
-    pendingPose = result.name;
-    pendingSince = millis();
+function playSound(key, voice) {
+  let sound = sounds[key]; if (muted || !sound || !sound.isLoaded()) return false;
+  if (voice && millis() - lastVoice < 2400) return false;
+  if (!voice && millis() - lastNote < 800) return false;
+  if (!voice && sound.isPlaying()) return false;
+  if (voice) {
+    lastVoice = millis();
+    let level = .02; if (key === 'cry') level = .018; if (key === 'laugh') level = .014;
+    sounds.cry.stop(); sounds.laugh.stop(); sounds.ye.stop();
+    let duration = min(2.2, sound.duration());
+    sound.play(0, 1, level, 0, duration);
+    sound.setVolume(0); sound.setVolume(level, .08);
+    sound.setVolume(0, .45, max(.1, duration - .45)); return true;
   }
-
-  if (millis() - pendingSince > 140) {
-    currentPose = pendingPose;
-  }
-
-  let centerX = (p[0].x + p[9].x) / 2;
-  let centerY = (p[0].y + p[9].y) / 2;
-
-  poseHistory.push({
-    time: millis(),
-
-    nx: constrain(
-      1 - centerX / camera.width,
-      0.05,
-      0.95
-    ),
-
-    ny: constrain(
-      centerY / camera.height,
-      0.08,
-      0.92
-    ),
-
-    size: constrain(
-      result.length / camera.height * 5,
-      0.7,
-      1.3
-    ),
-
-    rotation: constrain(
-      Math.atan2(
-        p[9].y - p[0].y,
-        -(p[9].x - p[0].x)
-      ) + Math.PI / 2,
-      -1,
-      1
-    ),
-
-    pose: currentPose
-  });
-
-  while (
-    poseHistory.length > 1 &&
-    poseHistory[0].time < millis() - 1800
-  ) {
-    poseHistory.splice(0, 1);
+  lastNote = millis();
+  //fading out cello sounds
+  if (celloVoices[i].key !== key && !celloVoices[i].fading) {
+    let old = celloVoices[i]; old.fading = true; old.stopAt = millis() + 950;
+    sounds[old.key].setVolume(0, .9);
   }
 }
-
-//camera model
-
-async function enableCamera() {
-  if (startingCamera || tracking) return;
-
-  startingCamera = true;
-  cameraMessage = "Loading the hand model…";
-
-  try {
-    if (typeof ml5 === "undefined") {
-      throw new Error(
-        "ml5 did not load. Check your connection."
-      );
+let duration = min(4, sound.duration());
+if (!sound.isPlaying()) sound.play(0, 1, .36, 0, duration);
+sound.setVolume(.36); // no fade-in
+sound.setVolume(0, .95, max(.05, duration - .95));
+for (let i = celloVoices.length - 1; i >= 0; i--) if (celloVoices[i].key === key) celloVoices.splice(i, 1);
+celloVoices.push({ key: key, fading: false, stopAt: millis() + duration * 1000 });
+return true;
+}
+function updateCello() {
+  for (let i = celloVoices.length - 1; i >= 0; i--) {
+    if (millis() >= celloVoices[i].stopAt) {
+      sounds[celloVoices[i].key].stop(); celloVoices.splice(i, 1);
     }
-
-    if (!navigator.mediaDevices) {
-      throw new Error(
-        "Open this page with Live Server or HTTPS."
-      );
-    }
-
-    if (!handModel) {
-      handModel = ml5.handPose({
-        maxHands: 1
-      });
-
-      await handModel.ready;
-    } else {
-      await handModel.ready;
-    }
-
-    cameraMessage =
-      "Allow camera access in your browser.";
-
-    cameraStream =
-      await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 }
-        },
-        audio: false
-      });
-
-    camera = document.createElement("video");
-
-    camera.muted = true;
-    camera.playsInline = true;
-
-    let videoReady = new Promise(
-      function (resolve, reject) {
-        camera.onloadedmetadata = resolve;
-
-        camera.onerror = function () {
-          reject(
-            new Error("The camera video failed.")
-          );
-        };
-      }
-    );
-
-    camera.srcObject = cameraStream;
-
-    await videoReady;
-
-    camera.width = camera.videoWidth;
-    camera.height = camera.videoHeight;
-
-    await camera.play();
-
-    tracking = true;
-    cameraMessage = "";
-    showPreview = true;
-
-    detectNext();
-  } catch (error) {
-    tracking = false;
-
-    if (cameraStream) {
-      cameraStream.getTracks().forEach(
-        function (track) {
-          track.stop();
-        }
-      );
-    }
-
-    handModel = undefined;
-
-    cameraMessage =
-      error.message + " Click to retry.";
-
-    console.error(error);
-  } finally {
-    startingCamera = false;
+  }
+  let panel = select('#narration').elt;
+  select('#ending-actions').elt.style.bottom = (panel.offsetHeight + 56) + 'px';
+}
+function fadeCello() {
+  for (let i = 0; i < celloVoices.length; i++) {
+    let note = celloVoices[i]; note.fading = true; note.stopAt = millis() + 950;
+    sounds[note.key].setVolume(0, .9);
   }
 }
-
-async function detectNext() {
-  if (!tracking) return;
-
-  try {
-    let results = await handModel.detect(camera);
-
-    latestHand = results[0];
-
-    if (latestHand) {
-      lastSeen = millis();
-      savePose(latestHand);
-    } else {
-      poseHistory = [];
-    }
-
-    if (tracking) {
-      requestAnimationFrame(detectNext);
-    }
-  } catch (error) {
-    tracking = false;
-    latestHand = undefined;
-    poseHistory = [];
-
-    if (cameraStream) {
-      cameraStream.getTracks().forEach(
-        function (track) {
-          track.stop();
-        }
-      );
-    }
-
-    cameraMessage =
-      "Detection failed: " +
-      error.message +
-      " Click to retry.";
-
-    console.error(error);
-  }
+function stopSounds() {
+  celloVoices = [];
+  for (let i = 0; i < noteNames.length; i++) if (sounds[noteNames[i]]) sounds[noteNames[i]].stop();
+  if (sounds.cry) sounds.cry.stop(); if (sounds.laugh) sounds.laugh.stop(); if (sounds.ye) sounds.ye.stop();
 }
-
-
-function drawPreview() {
-  if (!tracking || !camera) return;
-
-  let w = min(240, width * 0.3);
-  let h = w * camera.height / camera.width;
-
-  push();
-
-  translate(width, 0);
-  scale(-1, 1);
-
-  noStroke();
-  fill(238, 232, 217, 235);
-
-  rect(0, 0, w, h);
-
-  if (handVisible()) {
-    fill(0, 220, 120);
-
-    for (
-      let i = 0;
-      i < latestHand.keypoints.length;
-      i++
-    ) {
-      let point = latestHand.keypoints[i];
-
-      circle(
-        point.x * w / camera.width,
-        point.y * h / camera.height,
-        4
-      );
-    }
-  }
-
-  pop();
-
-  push();
-
-  noStroke();
-  fill("#214f44");
-
-  rect(width - w, h, w, 25);
-
-  fill(255);
-  textSize(13);
-  textAlign(LEFT, CENTER);
-
-  let message = "No hand detected";
-
-  if (handVisible()) {
-    message = "Detected · " + currentPose;
-  }
-
-  text(
-    message,
-    width - w + 8,
-    h + 12
-  );
-
-  pop();
-}
-
-//keyboard
-
-function mousePressed() {
-  if (scene === "ready") {
-    let insideButton =
-      abs(mouseX - width / 2) <= 90 &&
-      abs(mouseY - height * 0.65) <= 27;
-
-    if (!insideButton) return;
-
-    startGestureAudio();
-
-    startedAt = millis();
-    scene = "opening";
-
-    if (!tracking && !startingCamera) {
-      enableCamera();
-    }
-
-    return;
-  }
-
-  if (!soundEnabled) {
-    startGestureAudio();
-  }
-
-  if (!tracking && !startingCamera) {
-    enableCamera();
-  }
-}
-
 function keyPressed() {
-  if (key === "v" || key === "V") {
-    showPreview = !showPreview;
-  }
-
-  if (key === "m" || key === "M") {
-    toggleGestureSound();
-  }
-
-  if (key === "r" || key === "R") {
-    resetExperience();
-  }
+  if ((key === 'r' || key === 'R') && scene !== 'welcome') restart();
+  if (key === 'v' || key === 'V') toggleTracking();
 }
-
-//window
-
-function windowResized() {
-  let oldWidth = width;
-  let oldHeight = height;
-
-  resizeCanvas(windowWidth, windowHeight);
-
-  let handList = [player, companion];
-
-  for (let i = 0; i < handList.length; i++) {
-    let hand = handList[i];
-
-    if (hand) {
-      hand.x *= width / oldWidth;
-      hand.y *= height / oldHeight;
-    }
-  }
-
-  if (inkPosition) {
-    inkPosition.x *= width / oldWidth;
-    inkPosition.y *= height / oldHeight;
-  }
-
-  touchTime = 0;
-
-  if (rebirth) {
-    rebirth.contactAt = 0;
-  }
-}
-
-window.addEventListener("pagehide", function () {
-  tracking = false;
-
-  clearGestureAudio(0.1);
-
-  if (cameraStream) {
-    cameraStream.getTracks().forEach(
-      function (track) {
-        track.stop();
-      }
-    );
-  }
-});
+function windowResized() { resizeCanvas(windowWidth, canvasHeight()); hold = 0; }
