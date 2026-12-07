@@ -391,19 +391,34 @@ function playSound(key, voice) {
     sound.setVolume(0, .45, max(.1, duration - .45)); return true;
   }
   lastNote = millis();
-  //fading out cello sounds
-  if (celloVoices[i].key !== key && !celloVoices[i].fading) {
-    let old = celloVoices[i]; old.fading = true; old.stopAt = millis() + 950;
-    sounds[old.key].setVolume(0, .9);
+  // fading out cello sounds
+  for (let i = 0; i < celloVoices.length; i++) {
+    if (celloVoices[i].key !== key && !celloVoices[i].fading) {
+      let old = celloVoices[i];
+      old.fading = true;
+      old.stopAt = millis() + 950;
+      sounds[old.key].setVolume(0, .9);
+    }
   }
-}
-let duration = min(4, sound.duration());
-if (!sound.isPlaying()) sound.play(0, 1, .36, 0, duration);
-sound.setVolume(.36); // no fade-in
-sound.setVolume(0, .95, max(.05, duration - .95));
-for (let i = celloVoices.length - 1; i >= 0; i--) if (celloVoices[i].key === key) celloVoices.splice(i, 1);
-celloVoices.push({ key: key, fading: false, stopAt: millis() + duration * 1000 });
-return true;
+
+  let duration = min(4, sound.duration());
+  sound.play(0, 1, .36, 0, duration);
+  sound.setVolume(.36);
+  sound.setVolume(0, .95, max(.05, duration - .95));
+
+  for (let i = celloVoices.length - 1; i >= 0; i--) {
+    if (celloVoices[i].key === key) {
+      celloVoices.splice(i, 1);
+    }
+  }
+
+  celloVoices.push({
+    key: key,
+    fading: false,
+    stopAt: millis() + duration * 1000
+  });
+
+  return true;
 }
 function updateCello() {
   for (let i = celloVoices.length - 1; i >= 0; i--) {
